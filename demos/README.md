@@ -163,7 +163,7 @@ Before using these workflows, you'll need:
 Every account gets a **1000 requests/minute** base rate limit. What changes between
 plans is how many renders run at once.
 
-**Subscriptions** from $0.002 per render. **Without one**, $0.05 per render, the
+**Subscriptions** from $0.002 per render. **Without one**, from $0.05 per render, the
 same rate standalone mockup APIs charge on a paid plan.
 A subscription buys a monthly credit allowance plus more template storage on the
 higher tiers, and parallel renders are 3 on Starter, 10 on Pro, and 25 on Scale.

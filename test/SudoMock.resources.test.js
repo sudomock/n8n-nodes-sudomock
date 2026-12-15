@@ -86,7 +86,7 @@ function visibleProperties(typeVersion, parameters) {
 }
 
 test("new nodes group all 36 operations exactly once, with one visible selector per resource", async (t) => {
-  assert.deepEqual(description.version, [1, 2]);
+  assert.deepEqual(description.version, [1, 2, 3]);
   const resource = properties.find((property) => property.name === "resource");
   assert.equal(resource.noDataExpression, true);
   assert.equal(resource.default, "psdMockup");
@@ -113,33 +113,36 @@ test("new nodes group all 36 operations exactly once, with one visible selector 
   assert.equal(new Set(allOperations).size, 36);
 
   for (const [resourceName, operations] of Object.entries(expectedOperations)) {
-    await t.test(resourceName, () => {
-      const parameters = normalize(2, { resource: resourceName });
-      const visible = visibleProperties(2, parameters);
-      assert.equal(
-        visible.filter((property) => property.name === "resource").length,
-        1,
-      );
-      const selectors = visible.filter(
-        (property) => property.name === "operation",
-      );
-      assert.equal(selectors.length, 1);
-      assert.deepEqual(
-        selectors[0].options.map((option) => option.value),
-        operations,
-      );
-      assert.ok(
-        operations.includes(parameters.operation),
-        "resource default must be a valid operation",
-      );
-      assert.ok(
-        selectors[0].options.every(
-          (option) => option.action && option.description,
-        ),
-      );
-    });
+    for (const typeVersion of [2, 3]) {
+      await t.test(`${resourceName} in version ${typeVersion}`, () => {
+        const parameters = normalize(typeVersion, { resource: resourceName });
+        const visible = visibleProperties(typeVersion, parameters);
+        assert.equal(
+          visible.filter((property) => property.name === "resource").length,
+          1,
+        );
+        const selectors = visible.filter(
+          (property) => property.name === "operation",
+        );
+        assert.equal(selectors.length, 1);
+        assert.deepEqual(
+          selectors[0].options.map((option) => option.value),
+          operations,
+        );
+        assert.ok(
+          operations.includes(parameters.operation),
+          "resource default must be a valid operation",
+        );
+        assert.ok(
+          selectors[0].options.every(
+            (option) => option.action && option.description,
+          ),
+        );
+      });
+    }
   }
   assert.equal(normalize(2).operation, "render");
+  assert.equal(normalize(3).operation, "render");
 });
 
 test("legacy nodes keep all operation values and normalized fields without acquiring a resource", async (t) => {

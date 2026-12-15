@@ -5,6 +5,32 @@ All notable changes to `n8n-nodes-sudomock` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-12-15
+
+### Changed
+
+- New SudoMock nodes use node version 3. Optional settings that sat at the top
+  level move into a collection under the required fields: **Additional
+  Options** on Photo Mockup: Create, List and Render, PSD Mockup: Upload PSD
+  and Render, and Get Job; the existing **Options** on Fix Seams (Idempotency
+  Key, Wait for Result, Poll Timeout); **Video Options** on Render Video
+  (Webhook URL, Wait for Completion, Poll Timeout); **Additional Fields** on
+  Webhook: Create Endpoint (Description, Events); and **Update Fields** on
+  Webhook: Update Endpoint (Events).
+- **PSD Mockup: Render** in version 3 takes **Text Layers** and **Hidden
+  Layers** as rows under Additional Options instead of JSON. A text layer row
+  takes the layer UUID, Text or Segments, and Color, Fit, Font, Font Size,
+  Stroke Colors and Vertical Align.
+- Source Type, Input Mode, Delete By, Event Naming and License Confirmed are
+  marked required. Each always holds a value, so saved workflows run as before.
+- Workflows saved with node versions 1 and 2 keep these fields at the top
+  level, and the JSON inputs, and send the same requests as before. To use the
+  new layout, add a new SudoMock node.
+
+### Fixed
+
+- Parameter descriptions write ID in capitals.
+
 ## [0.18.2] - 2026-12-15
 
 ### Changed

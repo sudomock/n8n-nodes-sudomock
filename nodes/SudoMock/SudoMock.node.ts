@@ -8,6 +8,7 @@ import {
 	NodeApiError,
 	NodeOperationError,
 	IDataObject,
+	IDisplayOptions,
 	IHttpRequestOptions,
 	JsonObject,
 	sleep,
@@ -173,6 +174,259 @@ function addAssetPlacement(asset: Record<string, unknown>, opts: AssetPlacementO
 	}
 }
 
+// Optional fields that node version 3 keeps in a collection. Versions 1 and 2
+// show the same fields at the top level, where workflows saved with those
+// versions hold their values. One definition serves both places.
+const OPTIONAL_FIELDS = {
+	twoDName: {
+		displayName: 'Name',
+		name: 'twoDName',
+		type: 'string',
+		default: '',
+		placeholder: 'T-Shirt Front',
+		description: 'Optional human-readable name for the new photo mockup',
+	},
+	twoDCreateIsAsync: {
+		displayName: 'Run Asynchronously',
+		name: 'twoDCreateIsAsync',
+		type: 'boolean',
+		default: false,
+		description: 'Whether to queue creation and return a job_id (kind: photo_mockup_create) immediately',
+	},
+	twoDListLimit: {
+		displayName: 'Limit',
+		name: 'twoDListLimit',
+		type: 'number',
+		typeOptions: { minValue: 1, maxValue: 100 },
+		default: 50,
+		description: 'Number of photo mockups to return from 1 to 100',
+	},
+	twoDListOffset: {
+		displayName: 'Offset',
+		name: 'twoDListOffset',
+		type: 'number',
+		typeOptions: { minValue: 0 },
+		default: 0,
+		description: 'Number of photo mockups to skip',
+	},
+	twoDListCustomizableOnly: {
+		displayName: 'Customizable Only',
+		name: 'twoDListCustomizableOnly',
+		type: 'boolean',
+		default: false,
+		description: 'Whether to return only mockups ready for shopper customization',
+	},
+	twoDRenderIsAsync: {
+		displayName: 'Run Asynchronously',
+		name: 'twoDRenderIsAsync',
+		type: 'boolean',
+		default: false,
+		description:
+			'Whether to queue the render and return a job_id (kind: photo_mockup_render) immediately',
+	},
+	psdName: {
+		displayName: 'Template Name',
+		name: 'psdName',
+		type: 'string',
+		default: '',
+		placeholder: 'T-Shirt Mockup Front',
+		description: 'Human-readable name for the template. Auto-generated from filename if empty.',
+	},
+	uploadIsAsync: {
+		displayName: 'Run Asynchronously',
+		name: 'uploadIsAsync',
+		type: 'boolean',
+		default: false,
+		description:
+			'Whether to queue the upload in the background. Returns a job_id (kind: upload) immediately instead of the inline result. Track it with the Get Job operation; result_url carries the new mockup_uuid on success.',
+	},
+	isAsync: {
+		displayName: 'Run Asynchronously',
+		name: 'isAsync',
+		type: 'boolean',
+		default: false,
+		description:
+			'Whether to process the render in the background. Returns a job_id (kind: render) immediately instead of the inline result. Track it with the Get Job operation.',
+	},
+	videoWebhookUrl: {
+		displayName: 'Webhook URL',
+		name: 'videoWebhookUrl',
+		type: 'string',
+		default: '',
+		placeholder: 'https://your-app.com/webhooks/sudomock',
+		description:
+			'Optional one-off HTTPS URL to notify when this video job finishes. Independent of any saved webhook endpoints.',
+	},
+	videoWaitForCompletion: {
+		displayName: 'Wait for Completion',
+		name: 'videoWaitForCompletion',
+		type: 'boolean',
+		default: false,
+		description:
+			'Whether to poll the job until it finishes and return the result, instead of returning the queued job immediately',
+	},
+	videoPollTimeout: {
+		displayName: 'Poll Timeout (Seconds)',
+		name: 'videoPollTimeout',
+		type: 'number',
+		typeOptions: {
+			minValue: 5,
+		},
+		default: 300,
+		description: 'Maximum time to wait for the video job to finish',
+	},
+	jobWaitForCompletion: {
+		displayName: 'Wait for Completion',
+		name: 'jobWaitForCompletion',
+		type: 'boolean',
+		default: false,
+		description:
+			'Whether to poll the job until it reaches a terminal status (succeeded, failed, or cancelled) instead of returning the current state once',
+	},
+	jobPollTimeout: {
+		displayName: 'Poll Timeout (Seconds)',
+		name: 'jobPollTimeout',
+		type: 'number',
+		typeOptions: {
+			minValue: 5,
+		},
+		default: 300,
+		description: 'Maximum time to wait for the job to finish',
+	},
+	seamFixIdempotencyKey: {
+		displayName: 'Idempotency Key',
+		name: 'seamFixIdempotencyKey',
+		type: 'string',
+		default: '',
+		placeholder: 'tile-42',
+		description:
+			'Optional key for this fix, up to 255 characters. A retry with the same key returns the same job and is not charged again. Leave it empty and each execution gets its own key, kept when the node retries.',
+	},
+	seamFixWaitForResult: {
+		displayName: 'Wait for Result',
+		name: 'seamFixWaitForResult',
+		type: 'boolean',
+		default: false,
+		description:
+			'Whether to poll the fix until it finishes and return the fixed tile, instead of returning the queued job immediately',
+	},
+	seamFixPollTimeout: {
+		displayName: 'Poll Timeout (Seconds)',
+		name: 'seamFixPollTimeout',
+		type: 'number',
+		typeOptions: { minValue: 5 },
+		default: 300,
+		description: 'Maximum time to wait for the fix to finish',
+	},
+	webhookDescription: {
+		displayName: 'Description',
+		name: 'webhookDescription',
+		type: 'string',
+		default: '',
+		description: 'Optional human-readable label for this endpoint',
+	},
+	webhookEvents: {
+		displayName: 'Events',
+		name: 'webhookEvents',
+		type: 'multiOptions',
+		options: WEBHOOK_EVENT_OPTIONS,
+		default: [],
+		description:
+			'Events this endpoint receives. Leave empty to subscribe to all events, including ones added in the future.',
+	},
+} satisfies Record<string, INodeProperties>;
+
+type OptionalField = keyof typeof OPTIONAL_FIELDS;
+
+/**
+ * A field as node versions 1 and 2 show it: at the top level, under the
+ * conditions it always had. Version 3 shows it inside a collection instead.
+ */
+function legacyTopLevel(field: INodeProperties, show: IDisplayOptions['show']): INodeProperties {
+	return { ...field, displayOptions: { show: { ...show, '@version': [1, 2] } } };
+}
+
+/** Node version 3 keeps optional fields in collections. */
+function hasOptionCollections(this: IExecuteFunctions): boolean {
+	return (this.getNode().typeVersion ?? 1) >= 3;
+}
+
+/**
+ * Reads an optional field. Versions 1 and 2 read it from the top level exactly
+ * as before. Version 3 reads it from its collection, and a field not added to
+ * the collection reads as its default, the value an untouched top-level field
+ * had, so both send the same request.
+ */
+function getOptionalField(
+	this: IExecuteFunctions,
+	collection: string,
+	name: OptionalField,
+	itemIndex: number,
+	legacyFallback?: unknown,
+): unknown {
+	if (hasOptionCollections.call(this)) {
+		return this.getNodeParameter(`${collection}.${name}`, itemIndex, OPTIONAL_FIELDS[name].default);
+	}
+	return this.getNodeParameter(name, itemIndex, legacyFallback);
+}
+
+interface TextLayerRow {
+	uuid: string;
+	text?: string;
+	segments?: { items?: Array<{ index: number; text: string }> };
+	textOptions?: {
+		color?: string;
+		fit?: string;
+		font?: string;
+		fontSize?: number;
+		strokeColors?: { items?: Array<{ color?: string }> };
+		verticalAlign?: string;
+	};
+}
+
+/**
+ * Builds text_layers entries from the typed rows of node version 3. Keys follow
+ * the order of the API schema, and a field left empty is not sent, so a row
+ * sends what the same entry written as JSON sends.
+ */
+function buildTextLayers(rows: TextLayerRow[]): IDataObject[] {
+	return rows.map((row) => {
+		const layer: IDataObject = { uuid: row.uuid };
+		if (row.text) {
+			layer.text = row.text;
+		}
+		const segments = row.segments?.items ?? [];
+		if (segments.length > 0) {
+			layer.segments = segments.map(({ index, text }) => ({ index, text }));
+		}
+		const options = row.textOptions ?? {};
+		if (options.font) {
+			layer.font = options.font;
+		}
+		if (options.fontSize) {
+			layer.font_size = options.fontSize;
+		}
+		if (options.color) {
+			layer.color = options.color;
+		}
+		// One color recolors the front outline and is sent as one hex value. More
+		// are a front to back stack, where an empty color keeps that outline.
+		const strokeColors = (options.strokeColors?.items ?? []).map((item) => item.color || null);
+		if (strokeColors.length === 1 && strokeColors[0]) {
+			layer.stroke_color = strokeColors[0];
+		} else if (strokeColors.length > 1) {
+			layer.stroke_color = strokeColors;
+		}
+		if (options.fit) {
+			layer.fit = options.fit;
+		}
+		if (options.verticalAlign) {
+			layer.vertical_align = options.verticalAlign;
+		}
+		return layer;
+	});
+}
+
 function parseJsonArray(this: IExecuteFunctions, value: unknown, name: string): unknown[] {
 	const parsed = typeof value === 'string' ? JSON.parse(value) : value;
 	if (!Array.isArray(parsed)) {
@@ -213,7 +467,6 @@ async function pollJob(
 	const deadline = Date.now() + timeoutSeconds * 1000;
 	let delayMs = 1500;
 
-	// eslint-disable-next-line no-constant-condition
 	while (true) {
 		const job = (await this.helpers.httpRequestWithAuthentication.call(this, 'sudoMockApi', {
 			method: 'GET',
@@ -243,7 +496,7 @@ export class SudoMock implements INodeType {
 		name: 'sudoMock',
 		icon: { light: 'file:sudomock.svg', dark: 'file:sudomock.dark.svg' },
 		group: ['transform'],
-		version: [1, 2],
+		version: [1, 2, 3],
 		subtitle: '={{$parameter["operation"]}}',
 		description:
 			'Generate PSD mockups, photo mockups and product videos for Print-on-Demand automation. Upload PSDs, turn product photos into mockups, render with your designs, render videos, run renders asynchronously, track jobs, and manage webhooks.',
@@ -501,6 +754,7 @@ export class SudoMock implements INodeType {
 				displayName: 'Source Type',
 				name: 'twoDSourceMode',
 				type: 'options',
+				required: true,
 				displayOptions: {
 					show: {
 						operation: ['create2DMockup'],
@@ -550,52 +804,23 @@ export class SudoMock implements INodeType {
 				default: '',
 				description: 'Base64 image data for the new photo mockup',
 			},
+			legacyTopLevel(OPTIONAL_FIELDS.twoDName, { operation: ['create2DMockup'] }),
+			legacyTopLevel(OPTIONAL_FIELDS.twoDCreateIsAsync, { operation: ['create2DMockup'] }),
+			legacyTopLevel(OPTIONAL_FIELDS.twoDListLimit, { operation: ['list2DMockups'] }),
+			legacyTopLevel(OPTIONAL_FIELDS.twoDListOffset, { operation: ['list2DMockups'] }),
+			legacyTopLevel(OPTIONAL_FIELDS.twoDListCustomizableOnly, { operation: ['list2DMockups'] }),
 			{
-				displayName: 'Name',
-				name: 'twoDName',
-				type: 'string',
-				displayOptions: {
-					show: {
-						operation: ['create2DMockup'],
-					},
-				},
-				default: '',
-				placeholder: 'T-Shirt Front',
-				description: 'Optional human-readable name for the new photo mockup',
-			},
-			{
-				displayName: 'Run Asynchronously',
-				name: 'twoDCreateIsAsync',
-				type: 'boolean',
-				displayOptions: { show: { operation: ['create2DMockup'] } },
-				default: false,
-				description: 'Whether to queue creation and return a job_id (kind: photo_mockup_create) immediately',
-			},
-			{
-				displayName: 'Limit',
-				name: 'twoDListLimit',
-				type: 'number',
-				typeOptions: { minValue: 1, maxValue: 100 },
-				displayOptions: { show: { operation: ['list2DMockups'] } },
-				default: 50,
-				description: 'Number of photo mockups to return from 1 to 100',
-			},
-			{
-				displayName: 'Offset',
-				name: 'twoDListOffset',
-				type: 'number',
-				typeOptions: { minValue: 0 },
-				displayOptions: { show: { operation: ['list2DMockups'] } },
-				default: 0,
-				description: 'Number of photo mockups to skip',
-			},
-			{
-				displayName: 'Customizable Only',
-				name: 'twoDListCustomizableOnly',
-				type: 'boolean',
-				displayOptions: { show: { operation: ['list2DMockups'] } },
-				default: false,
-				description: 'Whether to return only mockups ready for shopper customization',
+				displayName: 'Additional Options',
+				name: 'twoDListOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				displayOptions: { show: { '@version': [3], operation: ['list2DMockups'] } },
+				default: {},
+				options: [
+					OPTIONAL_FIELDS.twoDListCustomizableOnly,
+					OPTIONAL_FIELDS.twoDListLimit,
+					OPTIONAL_FIELDS.twoDListOffset,
+				],
 			},
 			{
 				displayName: 'Mockup UUID',
@@ -626,7 +851,7 @@ export class SudoMock implements INodeType {
 				default: {},
 				placeholder: 'Add Print Area',
 				description:
-					'Optional during creation. Set Print Areas may send an empty list; the API decides whether the mockup can remain renderable without saved areas. On Set Print Areas, an area with a Print Area ID keeps that id.',
+					'Optional during creation. Set Print Areas may send an empty list; the API decides whether the mockup can remain renderable without saved areas. On Set Print Areas, an area with a Print Area ID keeps that ID.',
 				options: [
 					{
 						name: 'items',
@@ -708,11 +933,20 @@ export class SudoMock implements INodeType {
 								default: '',
 								placeholder: '19be48d4-c810-4420-86e3-7ec2a4d85571',
 								description:
-									'Id of an existing print area of this mockup to keep its id. Leave it out for a new area.',
+									'ID of an existing print area of this mockup to keep its ID. Leave it out for a new area.',
 							},
 						],
 					},
 				],
+			},
+			{
+				displayName: 'Additional Options',
+				name: 'twoDCreateOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				displayOptions: { show: { '@version': [3], operation: ['create2DMockup'] } },
+				default: {},
+				options: [OPTIONAL_FIELDS.twoDName, OPTIONAL_FIELDS.twoDCreateIsAsync],
 			},
 			{
 				displayName: 'Render Targets',
@@ -1173,14 +1407,15 @@ export class SudoMock implements INodeType {
 					},
 				],
 			},
+			legacyTopLevel(OPTIONAL_FIELDS.twoDRenderIsAsync, { operation: ['render2DMockup'] }),
 			{
-				displayName: 'Run Asynchronously',
-				name: 'twoDRenderIsAsync',
-				type: 'boolean',
-				displayOptions: { show: { operation: ['render2DMockup'] } },
-				default: false,
-				description:
-					'Whether to queue the render and return a job_id (kind: photo_mockup_render) immediately',
+				displayName: 'Additional Options',
+				name: 'twoDRenderOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				displayOptions: { show: { '@version': [3], operation: ['render2DMockup'] } },
+				default: {},
+				options: [OPTIONAL_FIELDS.twoDRenderIsAsync],
 			},
 
 			// ============================================
@@ -1201,31 +1436,16 @@ export class SudoMock implements INodeType {
 				description:
 					"Public URL to your PSD file (up to Adobe's official PSD file size limit). Use S3, GCS, or any public URL.",
 			},
+			legacyTopLevel(OPTIONAL_FIELDS.psdName, { operation: ['uploadPsd'] }),
+			legacyTopLevel(OPTIONAL_FIELDS.uploadIsAsync, { operation: ['uploadPsd'] }),
 			{
-				displayName: 'Template Name',
-				name: 'psdName',
-				type: 'string',
-				displayOptions: {
-					show: {
-						operation: ['uploadPsd'],
-					},
-				},
-				default: '',
-				placeholder: 'T-Shirt Mockup Front',
-				description: 'Human-readable name for the template. Auto-generated from filename if empty.',
-			},
-			{
-				displayName: 'Run Asynchronously',
-				name: 'uploadIsAsync',
-				type: 'boolean',
-				displayOptions: {
-					show: {
-						operation: ['uploadPsd'],
-					},
-				},
-				default: false,
-				description:
-					'Whether to queue the upload in the background. Returns a job_id (kind: upload) immediately instead of the inline result. Track it with the Get Job operation; result_url carries the new mockup_uuid on success.',
+				displayName: 'Additional Options',
+				name: 'uploadOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				displayOptions: { show: { '@version': [3], operation: ['uploadPsd'] } },
+				default: {},
+				options: [OPTIONAL_FIELDS.uploadIsAsync, OPTIONAL_FIELDS.psdName],
 			},
 
 			// ============================================
@@ -1460,24 +1680,28 @@ export class SudoMock implements INodeType {
 					},
 				],
 			},
-			{
-				displayName: 'Text Layers',
-				name: 'textLayers',
-				type: 'json',
-				displayOptions: { show: { operation: ['render'] } },
-				default: '[]',
-				description:
-					'Optional text layer override array. Each item needs uuid plus text or segments, and can include font, font_size, color, stroke_color, and fit (overflow, shrink, or clip).',
-			},
-			{
-				displayName: 'Hidden Layers',
-				name: 'hiddenLayers',
-				type: 'json',
-				displayOptions: { show: { operation: ['render'] } },
-				default: '[]',
-				description:
-					'Optional JSON array of up to 50 layer UUIDs to leave out of this render, as PSD Mockup: Get Layers lists them, including the layers inside a smart object. Hiding a group hides every layer inside it, and a layer hidden inside a smart object is hidden in every copy of it. Works without smart objects or text layers.',
-			},
+			legacyTopLevel(
+				{
+					displayName: 'Text Layers',
+					name: 'textLayers',
+					type: 'json',
+					default: '[]',
+					description:
+						'Optional text layer override array. Each item needs uuid plus text or segments, and can include font, font_size, color, stroke_color, and fit (overflow, shrink, or clip).',
+				},
+				{ operation: ['render'] },
+			),
+			legacyTopLevel(
+				{
+					displayName: 'Hidden Layers',
+					name: 'hiddenLayers',
+					type: 'json',
+					default: '[]',
+					description:
+						'Optional JSON array of up to 50 layer UUIDs to leave out of this render, as PSD Mockup: Get Layers lists them, including the layers inside a smart object. Hiding a group hides every layer inside it, and a layer hidden inside a smart object is hidden in every copy of it. Works without smart objects or text layers.',
+				},
+				{ operation: ['render'] },
+			),
 			{
 				displayName: 'Export Options',
 				name: 'exportOptions',
@@ -1565,18 +1789,239 @@ export class SudoMock implements INodeType {
 					},
 				],
 			},
+			legacyTopLevel(OPTIONAL_FIELDS.isAsync, { operation: ['render'] }),
 			{
-				displayName: 'Run Asynchronously',
-				name: 'isAsync',
-				type: 'boolean',
-				displayOptions: {
-					show: {
-						operation: ['render'],
+				displayName: 'Additional Options',
+				name: 'renderOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				displayOptions: { show: { '@version': [3], operation: ['render'] } },
+				default: {},
+				options: [
+					{
+						displayName: 'Hidden Layers',
+						name: 'hiddenLayers',
+						type: 'fixedCollection',
+						typeOptions: {
+							multipleValues: true,
+						},
+						placeholder: 'Add Hidden Layer',
+						default: {},
+						description:
+							'Up to 50 layers to leave out of this render, as PSD Mockup: Get Layers lists them, including the layers inside a smart object. Hiding a group hides every layer inside it, and a layer hidden inside a smart object is hidden in every copy of it. Works without smart objects or text layers.',
+						options: [
+							{
+								name: 'items',
+								displayName: 'Hidden Layer',
+								values: [
+									{
+										displayName: 'Layer UUID',
+										name: 'uuid',
+										type: 'string',
+										required: true,
+										default: '',
+										placeholder: '423e4567-e89b-12d3-a456-426614174003',
+										description: 'UUID of the layer to leave out (from PSD Mockup: Get Layers)',
+									},
+								],
+							},
+						],
 					},
-				},
-				default: false,
-				description:
-					'Whether to process the render in the background. Returns a job_id (kind: render) immediately instead of the inline result. Track it with the Get Job operation.',
+					OPTIONAL_FIELDS.isAsync,
+					{
+						displayName: 'Text Layers',
+						name: 'textLayers',
+						type: 'fixedCollection',
+						typeOptions: {
+							multipleValues: true,
+						},
+						placeholder: 'Add Text Layer',
+						default: {},
+						description:
+							'Up to 50 text layer overrides. Each one needs a layer UUID plus Text or Segments. Layers left out keep their own text.',
+						options: [
+							{
+								name: 'items',
+								displayName: 'Text Layer',
+								values: [
+									{
+										displayName: 'Layer UUID',
+										name: 'uuid',
+										type: 'string',
+										required: true,
+										default: '',
+										placeholder: '4d7f1a2e-6c83-4b19-9e5a-2f0c8d3b6471',
+										description: 'UUID of the text layer (from Upload PSD response)',
+									},
+									{
+										displayName: 'Text',
+										name: 'text',
+										type: 'string',
+										default: '',
+										description:
+											'Replacement text, 1 to 500 characters, for a layer with one style. Leave it empty and add Segments for a layer that mixes styles.',
+									},
+									{
+										displayName: 'Segments',
+										name: 'segments',
+										type: 'fixedCollection',
+										typeOptions: {
+											multipleValues: true,
+										},
+										placeholder: 'Add Segment',
+										default: {},
+										description:
+											'Styled runs to replace in a layer that mixes styles, sent instead of Text. Each run keeps its own font, size and color.',
+										options: [
+											{
+												name: 'items',
+												displayName: 'Segment',
+												values: [
+													{
+														displayName: 'Index',
+														name: 'index',
+														type: 'number',
+														required: true,
+														typeOptions: {
+															minValue: 0,
+															maxValue: 31,
+														},
+														default: 0,
+														description: 'Position of the run, from 0, as the upload response lists it',
+													},
+													{
+														displayName: 'Text',
+														name: 'text',
+														type: 'string',
+														required: true,
+														default: '',
+														description: 'Replacement text for this run, 1 to 200 characters',
+													},
+												],
+											},
+										],
+									},
+									{
+										displayName: 'Text Options',
+										name: 'textOptions',
+										type: 'collection',
+										placeholder: 'Add Option',
+										default: {},
+										options: [
+											{
+												displayName: 'Color',
+												name: 'color',
+												type: 'color',
+												default: '',
+												placeholder: '#1A1A1A',
+												description: 'Text color as a hex value. Leave it out to keep the color of the layer.',
+											},
+											{
+												displayName: 'Fit',
+												name: 'fit',
+												type: 'options',
+												options: [
+													{
+														name: 'Clip',
+														value: 'clip',
+														description: 'Keeps the size and cuts the text where it no longer fits',
+													},
+													{
+														name: 'Overflow',
+														value: 'overflow',
+														description: 'Keeps the size; point text may extend past its area (default)',
+													},
+													{
+														name: 'Shrink',
+														value: 'shrink',
+														description: 'Scales the text down until it fits its area',
+													},
+												],
+												default: 'overflow',
+												description: 'What happens when the new text does not fit the area of the layer',
+											},
+											{
+												displayName: 'Font',
+												name: 'font',
+												type: 'string',
+												default: '',
+												placeholder: 'OpenSans-Bold',
+												description:
+													'A font UUID from Font: List Fonts, or a PostScript name. Leave it out to keep the font of the layer.',
+											},
+											{
+												displayName: 'Font Size',
+												name: 'fontSize',
+												type: 'number',
+												typeOptions: {
+													minValue: 0,
+													maxValue: 2000,
+												},
+												default: 0,
+												description:
+													"Type size in pixels at the mockup's own resolution. With Fit set to Shrink, it is the largest size the text takes. 0 keeps the size of the layer.",
+											},
+											{
+												displayName: 'Stroke Colors',
+												name: 'strokeColors',
+												type: 'fixedCollection',
+												typeOptions: {
+													multipleValues: true,
+												},
+												placeholder: 'Add Stroke Color',
+												default: {},
+												description:
+													'Colors of the outlines the layer owns, front to back. One color recolors the front outline.',
+												options: [
+													{
+														name: 'items',
+														displayName: 'Stroke Color',
+														values: [
+															{
+																displayName: 'Color',
+																name: 'color',
+																type: 'color',
+																default: '',
+																placeholder: '#FFFFFF',
+																description:
+																	'Hex color of this outline. Leave it empty to keep the outline as designed.',
+															},
+														],
+													},
+												],
+											},
+											{
+												displayName: 'Vertical Align',
+												name: 'verticalAlign',
+												type: 'options',
+												options: [
+													{
+														name: 'Bottom',
+														value: 'bottom',
+														description: 'Aligns the text to the bottom edge',
+													},
+													{
+														name: 'Center',
+														value: 'center',
+														description: 'Centers the text in its area',
+													},
+													{
+														name: 'Top',
+														value: 'top',
+														description: 'Keeps the position the designer set (default)',
+													},
+												],
+												default: 'top',
+												description:
+													'Where text that Shrink made smaller sits in its area. Used only when the text was scaled down.',
+											},
+										],
+									},
+								],
+							},
+						],
+					},
+				],
 			},
 
 			// ============================================
@@ -1586,6 +2031,7 @@ export class SudoMock implements INodeType {
 				displayName: 'Input Mode',
 				name: 'videoInputMode',
 				type: 'options',
+				required: true,
 				displayOptions: {
 					show: {
 						operation: ['renderVideo'],
@@ -1711,20 +2157,7 @@ export class SudoMock implements INodeType {
 					},
 				],
 			},
-			{
-				displayName: 'Webhook URL',
-				name: 'videoWebhookUrl',
-				type: 'string',
-				displayOptions: {
-					show: {
-						operation: ['renderVideo'],
-					},
-				},
-				default: '',
-				placeholder: 'https://your-app.com/webhooks/sudomock',
-				description:
-					'Optional one-off HTTPS URL to notify when this video job finishes. Independent of any saved webhook endpoints.',
-			},
+			legacyTopLevel(OPTIONAL_FIELDS.videoWebhookUrl, { operation: ['renderVideo'] }),
 			{
 				displayName: 'Video Options',
 				name: 'videoOptions',
@@ -1785,37 +2218,22 @@ export class SudoMock implements INodeType {
 						description:
 							'Optional override to pin a specific model from the roster (veo-3.1-fast, kling-v3-pro, kling-2.6-pro, seedance-2.0, wan-2.5). Leave empty to let SudoMock auto-pick by plan tier. An unknown ID returns a 400 error.',
 					},
+					{
+						...OPTIONAL_FIELDS.videoPollTimeout,
+						displayOptions: { show: { '@version': [3], videoWaitForCompletion: [true] } },
+					},
+					{
+						...OPTIONAL_FIELDS.videoWaitForCompletion,
+						displayOptions: { show: { '@version': [3] } },
+					},
+					{
+						...OPTIONAL_FIELDS.videoWebhookUrl,
+						displayOptions: { show: { '@version': [3] } },
+					},
 				],
 			},
-			{
-				displayName: 'Wait for Completion',
-				name: 'videoWaitForCompletion',
-				type: 'boolean',
-				displayOptions: {
-					show: {
-						operation: ['renderVideo'],
-					},
-				},
-				default: false,
-				description:
-					'Whether to poll the job until it finishes and return the result, instead of returning the queued job immediately',
-			},
-			{
-				displayName: 'Poll Timeout (Seconds)',
-				name: 'videoPollTimeout',
-				type: 'number',
-				typeOptions: {
-					minValue: 5,
-				},
-				displayOptions: {
-					show: {
-						operation: ['renderVideo'],
-						videoWaitForCompletion: [true],
-					},
-				},
-				default: 300,
-				description: 'Maximum time to wait for the video job to finish',
-			},
+			legacyTopLevel(OPTIONAL_FIELDS.videoWaitForCompletion, { operation: ['renderVideo'] }),
+			legacyTopLevel(OPTIONAL_FIELDS.videoPollTimeout, { operation: ['renderVideo'], videoWaitForCompletion: [true] }),
 
 			// ============================================
 			// GET JOB PARAMETERS
@@ -1835,34 +2253,22 @@ export class SudoMock implements INodeType {
 				description:
 					'The job_id returned by an async render, upload, video, photo mockup, or seam fix request',
 			},
+			legacyTopLevel(OPTIONAL_FIELDS.jobWaitForCompletion, { operation: ['getJob'] }),
+			legacyTopLevel(OPTIONAL_FIELDS.jobPollTimeout, { operation: ['getJob'], jobWaitForCompletion: [true] }),
 			{
-				displayName: 'Wait for Completion',
-				name: 'jobWaitForCompletion',
-				type: 'boolean',
-				displayOptions: {
-					show: {
-						operation: ['getJob'],
+				displayName: 'Additional Options',
+				name: 'jobOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				displayOptions: { show: { '@version': [3], operation: ['getJob'] } },
+				default: {},
+				options: [
+					{
+						...OPTIONAL_FIELDS.jobPollTimeout,
+						displayOptions: { show: { jobWaitForCompletion: [true] } },
 					},
-				},
-				default: false,
-				description:
-					'Whether to poll the job until it reaches a terminal status (succeeded, failed, or cancelled) instead of returning the current state once',
-			},
-			{
-				displayName: 'Poll Timeout (Seconds)',
-				name: 'jobPollTimeout',
-				type: 'number',
-				typeOptions: {
-					minValue: 5,
-				},
-				displayOptions: {
-					show: {
-						operation: ['getJob'],
-						jobWaitForCompletion: [true],
-					},
-				},
-				default: 300,
-				description: 'Maximum time to wait for the job to finish',
+					OPTIONAL_FIELDS.jobWaitForCompletion,
+				],
 			},
 
 			// ============================================
@@ -1953,6 +2359,7 @@ export class SudoMock implements INodeType {
 				displayName: 'License Confirmed',
 				name: 'fontLicenseConfirmed',
 				type: 'boolean',
+				required: true,
 				displayOptions: { show: { operation: ['uploadFont'] } },
 				default: false,
 				description: 'Whether you confirm you have the right to use and embed this font',
@@ -2027,6 +2434,7 @@ export class SudoMock implements INodeType {
 				displayName: 'Source Type',
 				name: 'seamSourceMode',
 				type: 'options',
+				required: true,
 				displayOptions: { show: { operation: ['checkSeams', 'fixSeams'] } },
 				options: [
 					{
@@ -2083,36 +2491,25 @@ export class SudoMock implements INodeType {
 						description:
 							'Width divided by height of the tile when the render places the artwork with fit "crop". The image is cut exactly as that render cuts it. Leave it out to use the whole image.',
 					},
+					{
+						...OPTIONAL_FIELDS.seamFixIdempotencyKey,
+						displayOptions: { show: { '@version': [3], '/operation': ['fixSeams'] } },
+					},
+					{
+						...OPTIONAL_FIELDS.seamFixPollTimeout,
+						displayOptions: {
+							show: { '@version': [3], '/operation': ['fixSeams'], seamFixWaitForResult: [true] },
+						},
+					},
+					{
+						...OPTIONAL_FIELDS.seamFixWaitForResult,
+						displayOptions: { show: { '@version': [3], '/operation': ['fixSeams'] } },
+					},
 				],
 			},
-			{
-				displayName: 'Idempotency Key',
-				name: 'seamFixIdempotencyKey',
-				type: 'string',
-				displayOptions: { show: { operation: ['fixSeams'] } },
-				default: '',
-				placeholder: 'tile-42',
-				description:
-					'Optional key for this fix, up to 255 characters. A retry with the same key returns the same job and is not charged again. Leave it empty and each execution gets its own key, kept when the node retries.',
-			},
-			{
-				displayName: 'Wait for Result',
-				name: 'seamFixWaitForResult',
-				type: 'boolean',
-				displayOptions: { show: { operation: ['fixSeams'] } },
-				default: false,
-				description:
-					'Whether to poll the fix until it finishes and return the fixed tile, instead of returning the queued job immediately',
-			},
-			{
-				displayName: 'Poll Timeout (Seconds)',
-				name: 'seamFixPollTimeout',
-				type: 'number',
-				typeOptions: { minValue: 5 },
-				displayOptions: { show: { operation: ['fixSeams'], seamFixWaitForResult: [true] } },
-				default: 300,
-				description: 'Maximum time to wait for the fix to finish',
-			},
+			legacyTopLevel(OPTIONAL_FIELDS.seamFixIdempotencyKey, { operation: ['fixSeams'] }),
+			legacyTopLevel(OPTIONAL_FIELDS.seamFixWaitForResult, { operation: ['fixSeams'] }),
+			legacyTopLevel(OPTIONAL_FIELDS.seamFixPollTimeout, { operation: ['fixSeams'], seamFixWaitForResult: [true] }),
 
 			// ============================================
 			// ARTWORK PARAMETERS
@@ -2121,6 +2518,7 @@ export class SudoMock implements INodeType {
 				displayName: 'Delete By',
 				name: 'artworkDeleteMode',
 				type: 'options',
+				required: true,
 				displayOptions: { show: { operation: ['deleteArtworks'] } },
 				options: [
 					{ name: 'URLs', value: 'urls' },
@@ -2171,36 +2569,13 @@ export class SudoMock implements INodeType {
 				placeholder: 'https://your-app.com/webhooks/sudomock',
 				description: 'HTTPS URL that SudoMock will POST signed events to',
 			},
-			{
-				displayName: 'Description',
-				name: 'webhookDescription',
-				type: 'string',
-				displayOptions: {
-					show: {
-						operation: ['webhookCreate'],
-					},
-				},
-				default: '',
-				description: 'Optional human-readable label for this endpoint',
-			},
-			{
-				displayName: 'Events',
-				name: 'webhookEvents',
-				type: 'multiOptions',
-				displayOptions: {
-					show: {
-						operation: ['webhookCreate', 'webhookUpdate'],
-					},
-				},
-				options: WEBHOOK_EVENT_OPTIONS,
-				default: [],
-				description:
-					'Events this endpoint receives. Leave empty to subscribe to all events, including ones added in the future.',
-			},
+			legacyTopLevel(OPTIONAL_FIELDS.webhookDescription, { operation: ['webhookCreate'] }),
+			legacyTopLevel(OPTIONAL_FIELDS.webhookEvents, { operation: ['webhookCreate', 'webhookUpdate'] }),
 			{
 				displayName: 'Event Naming',
 				name: 'webhookEventNaming',
 				type: 'options',
+				required: true,
 				displayOptions: {
 					show: {
 						operation: ['webhookCreate'],
@@ -2210,6 +2585,15 @@ export class SudoMock implements INodeType {
 				default: 'current',
 				description:
 					'Which spelling of the Photo Mockups events this endpoint receives. Either spelling can be selected under Events; the endpoint delivers the one chosen here.',
+			},
+			{
+				displayName: 'Additional Fields',
+				name: 'webhookCreateFields',
+				type: 'collection',
+				placeholder: 'Add Field',
+				displayOptions: { show: { '@version': [3], operation: ['webhookCreate'] } },
+				default: {},
+				options: [OPTIONAL_FIELDS.webhookDescription, OPTIONAL_FIELDS.webhookEvents],
 			},
 			{
 				displayName: 'Webhook Endpoint ID',
@@ -2275,6 +2659,10 @@ export class SudoMock implements INodeType {
 						default: 'current',
 						description:
 							'Re-pin the endpoint to the Photo Mockups names or the older 2D names once its receiver is ready for them. Left out, the pin stays as it is.',
+					},
+					{
+						...OPTIONAL_FIELDS.webhookEvents,
+						displayOptions: { show: { '@version': [3] } },
 					},
 				],
 			},
@@ -2556,8 +2944,14 @@ export class SudoMock implements INodeType {
 				// ========================================
 				if (operation === 'uploadPsd') {
 					const psdFileUrl = this.getNodeParameter('psdFileUrl', i) as string;
-					const psdName = this.getNodeParameter('psdName', i) as string;
-					const uploadIsAsync = this.getNodeParameter('uploadIsAsync', i, false) as boolean;
+					const psdName = getOptionalField.call(this, 'uploadOptions', 'psdName', i) as string;
+					const uploadIsAsync = getOptionalField.call(
+						this,
+						'uploadOptions',
+						'uploadIsAsync',
+						i,
+						false,
+					) as boolean;
 
 					const body: Record<string, string | boolean> = {
 						psd_file_url: psdFileUrl,
@@ -2593,8 +2987,14 @@ export class SudoMock implements INodeType {
 				// ========================================
 				else if (operation === 'create2DMockup') {
 					const sourceMode = this.getNodeParameter('twoDSourceMode', i) as string;
-					const name = this.getNodeParameter('twoDName', i, '') as string;
-					const isAsync = this.getNodeParameter('twoDCreateIsAsync', i, false) as boolean;
+					const name = getOptionalField.call(this, 'twoDCreateOptions', 'twoDName', i, '') as string;
+					const isAsync = getOptionalField.call(
+						this,
+						'twoDCreateOptions',
+						'twoDCreateIsAsync',
+						i,
+						false,
+					) as boolean;
 					const printAreas = this.getNodeParameter(
 						'twoDSetPrintAreas.items',
 						i,
@@ -2657,9 +3057,11 @@ export class SudoMock implements INodeType {
 				// PHOTO MOCKUP: LIST
 				// ========================================
 				else if (operation === 'list2DMockups') {
-					const limit = this.getNodeParameter('twoDListLimit', i, 20) as number;
-					const offset = this.getNodeParameter('twoDListOffset', i, 0) as number;
-					const customizableOnly = this.getNodeParameter(
+					const limit = getOptionalField.call(this, 'twoDListOptions', 'twoDListLimit', i, 20) as number;
+					const offset = getOptionalField.call(this, 'twoDListOptions', 'twoDListOffset', i, 0) as number;
+					const customizableOnly = getOptionalField.call(
+						this,
+						'twoDListOptions',
 						'twoDListCustomizableOnly',
 						i,
 						false,
@@ -2835,7 +3237,13 @@ export class SudoMock implements INodeType {
 						return printArea;
 					});
 					const exportOptions = this.getNodeParameter('twoDExportOptions', i, {}) as IDataObject;
-					const isAsync = this.getNodeParameter('twoDRenderIsAsync', i, false) as boolean;
+					const isAsync = getOptionalField.call(
+						this,
+						'twoDRenderOptions',
+						'twoDRenderIsAsync',
+						i,
+						false,
+					) as boolean;
 					const body: Record<string, unknown> = {
 						print_areas: printAreas,
 					};
@@ -3020,7 +3428,7 @@ export class SudoMock implements INodeType {
 					};
 					if (operation === 'fixSeams') {
 						const key = (
-							this.getNodeParameter('seamFixIdempotencyKey', i, '') as string
+							getOptionalField.call(this, 'seamOptions', 'seamFixIdempotencyKey', i, '') as string
 						).trim();
 						request.headers = {
 							'Idempotency-Key': key || seamFixIdempotencyKey.call(this, i, body),
@@ -3035,9 +3443,15 @@ export class SudoMock implements INodeType {
 
 					const waitForResult =
 						operation === 'fixSeams' &&
-						(this.getNodeParameter('seamFixWaitForResult', i, false) as boolean);
+						(getOptionalField.call(this, 'seamOptions', 'seamFixWaitForResult', i, false) as boolean);
 					if (waitForResult && response?.job_id) {
-						const timeout = this.getNodeParameter('seamFixPollTimeout', i, 300) as number;
+						const timeout = getOptionalField.call(
+							this,
+							'seamOptions',
+							'seamFixPollTimeout',
+							i,
+							300,
+						) as number;
 						const job = await pollJob.call(this, response.job_id as string, timeout);
 						const out: IDataObject = { ...job };
 						if (job.result_url) {
@@ -3108,16 +3522,23 @@ export class SudoMock implements INodeType {
 							blur?: number;
 						};
 					}>;
-					const textLayers = parseJsonArray.call(
-						this,
-						this.getNodeParameter('textLayers', i, []),
-						'Text Layers',
-					) as Array<Record<string, unknown>>;
-					const hiddenLayers = parseJsonArray.call(
-						this,
-						this.getNodeParameter('hiddenLayers', i, []),
-						'Hidden Layers',
-					);
+					// Version 3 takes typed rows; versions 1 and 2 take the JSON fields.
+					const textLayers = hasOptionCollections.call(this)
+						? buildTextLayers(
+								this.getNodeParameter('renderOptions.textLayers.items', i, []) as TextLayerRow[],
+							)
+						: (parseJsonArray.call(
+								this,
+								this.getNodeParameter('textLayers', i, []),
+								'Text Layers',
+							) as Array<Record<string, unknown>>);
+					const hiddenLayers = hasOptionCollections.call(this)
+						? (
+								this.getNodeParameter('renderOptions.hiddenLayers.items', i, []) as Array<{
+									uuid: string;
+								}>
+							).map((row) => row.uuid)
+						: parseJsonArray.call(this, this.getNodeParameter('hiddenLayers', i, []), 'Hidden Layers');
 					const exportOptions = this.getNodeParameter('exportOptions', i, {}) as {
 						imageFormat?: string;
 						imageSize?: number;
@@ -3199,7 +3620,7 @@ export class SudoMock implements INodeType {
 					});
 
 					// Request body
-					const isAsync = this.getNodeParameter('isAsync', i, false) as boolean;
+					const isAsync = getOptionalField.call(this, 'renderOptions', 'isAsync', i, false) as boolean;
 					const body: Record<string, unknown> = {
 						mockup_uuid: mockupUuid,
 						smart_objects: smartObjects,
@@ -3287,7 +3708,13 @@ export class SudoMock implements INodeType {
 						motion?: string;
 						advancedModel?: string;
 					};
-					const videoWebhookUrl = this.getNodeParameter('videoWebhookUrl', i, '') as string;
+					const videoWebhookUrl = getOptionalField.call(
+						this,
+						'videoOptions',
+						'videoWebhookUrl',
+						i,
+						'',
+					) as string;
 
 					const body: Record<string, unknown> = {};
 					if (inputMode === 'image') {
@@ -3345,14 +3772,22 @@ export class SudoMock implements INodeType {
 						},
 					);
 
-					const waitForCompletion = this.getNodeParameter(
+					const waitForCompletion = getOptionalField.call(
+						this,
+						'videoOptions',
 						'videoWaitForCompletion',
 						i,
 						false,
 					) as boolean;
 
 					if (waitForCompletion && accepted?.job_id) {
-						const timeout = this.getNodeParameter('videoPollTimeout', i, 300) as number;
+						const timeout = getOptionalField.call(
+							this,
+							'videoOptions',
+							'videoPollTimeout',
+							i,
+							300,
+						) as number;
 						const job = await pollJob.call(this, accepted.job_id as string, timeout);
 						const out: IDataObject = { ...(job as IDataObject) };
 						if (job?.result_url) {
@@ -3372,7 +3807,9 @@ export class SudoMock implements INodeType {
 				// ========================================
 				else if (operation === 'getJob') {
 					const jobId = this.getNodeParameter('jobId', i) as string;
-					const waitForCompletion = this.getNodeParameter(
+					const waitForCompletion = getOptionalField.call(
+						this,
+						'jobOptions',
 						'jobWaitForCompletion',
 						i,
 						false,
@@ -3380,7 +3817,7 @@ export class SudoMock implements INodeType {
 
 					let job: IDataObject;
 					if (waitForCompletion) {
-						const timeout = this.getNodeParameter('jobPollTimeout', i, 300) as number;
+						const timeout = getOptionalField.call(this, 'jobOptions', 'jobPollTimeout', i, 300) as number;
 						job = (await pollJob.call(this, jobId, timeout)) as IDataObject;
 					} else {
 						job = (await this.helpers.httpRequestWithAuthentication.call(this, 'sudoMockApi', {
@@ -3519,8 +3956,20 @@ export class SudoMock implements INodeType {
 				// ========================================
 				else if (operation === 'webhookCreate') {
 					const url = this.getNodeParameter('webhookEndpointUrl', i) as string;
-					const events = this.getNodeParameter('webhookEvents', i, []) as string[];
-					const description = this.getNodeParameter('webhookDescription', i, '') as string;
+					const events = getOptionalField.call(
+						this,
+						'webhookCreateFields',
+						'webhookEvents',
+						i,
+						[],
+					) as string[];
+					const description = getOptionalField.call(
+						this,
+						'webhookCreateFields',
+						'webhookDescription',
+						i,
+						'',
+					) as string;
 					const eventNaming = this.getNodeParameter('webhookEventNaming', i, 'current') as string;
 					const body: Record<string, unknown> = { url };
 					if (description) {
@@ -3554,7 +4003,13 @@ export class SudoMock implements INodeType {
 				// ========================================
 				else if (operation === 'webhookUpdate') {
 					const webhookId = this.getNodeParameter('webhookId', i) as string;
-					const events = this.getNodeParameter('webhookEvents', i, []) as string[];
+					const events = getOptionalField.call(
+						this,
+						'webhookUpdateFields',
+						'webhookEvents',
+						i,
+						[],
+					) as string[];
 					const updateFields = this.getNodeParameter('webhookUpdateFields', i, {}) as {
 						url?: string;
 						description?: string;
@@ -3915,7 +4370,16 @@ export class SudoMock implements INodeType {
 						pairedItem: { item: i },
 					});
 				}
-			} catch (error: any) {
+			} catch (caught) {
+				const error = caught as Error & {
+					statusCode?: number;
+					response?: {
+						headers?: Record<string, string>;
+						body?: {
+							error?: { type?: string; resource?: string; current?: number; limit?: number };
+						};
+					};
+				};
 				// Enhanced rate limit error handling
 				if (error.statusCode === 429) {
 					const headers = error.response?.headers || {};
@@ -3948,7 +4412,7 @@ export class SudoMock implements INodeType {
 						});
 						continue;
 					}
-					throw new NodeApiError(this.getNode(), error as JsonObject, {
+					throw new NodeApiError(this.getNode(), caught as JsonObject, {
 						message: errorMessage,
 						httpCode: '429',
 						itemIndex: i,

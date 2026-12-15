@@ -117,6 +117,14 @@ required. To use the grouped selector, add a new SudoMock node and select the
 matching resource and operation. Do not change `typeVersion` in an existing
 workflow JSON without also configuring its resource.
 
+New SudoMock nodes use node version 3. It keeps optional settings in a
+collection under the required fields: **Additional Options** on most operations,
+the existing **Options**, **Video Options** and **Update Fields** collections, and
+**Additional Fields** on **Webhook: Create Endpoint**. **Text Layers** and
+**Hidden Layers** on **PSD Mockup: Render** are rows you add, not JSON.
+Workflows saved with node versions 1 and 2 keep these settings at the top level,
+and the JSON inputs, and send the same requests as before.
+
 ### Get Account Info
 
 Retrieve your account information, subscription details, and credit usage.
@@ -179,7 +187,8 @@ Upload a PSD template from a public URL.
 **Parameters:**
 
 - **PSD File URL** (required): Public URL to your PSD file (up to Adobe's official PSD file size limit)
-- **Template Name** (optional): Custom name for the template (auto-generated if not provided)
+- **Template Name** (optional, under Additional Options): Custom name for the template (auto-generated if not provided)
+- **Run Asynchronously** (optional, under Additional Options): return a `job_id` to track with **Get Job**
 
 **Example:**
 
@@ -301,7 +310,10 @@ Generate a mockup by filling smart objects with your designs.
     - Tile: repeat the artwork as a pattern across the whole smart object. Custom Width and Custom Height are one tile, Fit Mode places the artwork inside each tile, and Position Top and Position Left set where the grid starts. A tile needs a size.
     - Tile Spacing: gap between tiles, 0 to 100 percent of the tile size: that percent of the tile width between columns, and of its height between rows. Used only when Tile is on.
 
-- **Hidden Layers** (optional): JSON array of up to 50 layer UUIDs from **PSD Mockup: Get Layers** to leave out of this render, including layers inside a smart object. Hiding a group hides every layer inside it. Works on its own.
+- **Additional Options** (optional):
+  - **Text Layers**: up to 50 text layer overrides, one row each. A row takes the **Layer UUID** and either **Text** (1 to 500 characters, for a layer with one style) or **Segments** (index and text of each run to replace, for a layer that mixes styles). **Text Options** add Color, Fit (`overflow`, `shrink` or `clip`), Font (a font UUID or PostScript name), Font Size, Stroke Colors (front to back) and Vertical Align. Works on its own.
+  - **Hidden Layers**: up to 50 layer UUIDs from **PSD Mockup: Get Layers** to leave out of this render, one row each, including layers inside a smart object. Hiding a group hides every layer inside it. Works on its own.
+  - **Run Asynchronously**: return a `job_id` to track with **Get Job**
 
 - **Export Options** (optional):
   - Image Format: WebP (recommended), PNG, or JPEG
@@ -416,9 +428,9 @@ Make a pattern tile repeat without a visible line where its copies meet, keeping
 **Parameters:**
 
 - **Source Type**, **Tile URL** or **Tile Base64**, and **Options > Crop Aspect**: as in **Check Seams**
-- **Idempotency Key**: optional, up to 255 characters. A retry with the same key returns the same job and is not charged again. Left empty, each execution gets its own key, kept when the node retries
-- **Wait for Result**: poll the fix until it finishes and return the fixed tile
-- **Poll Timeout (Seconds)**: max wait when Wait for Result is on (default 300)
+- **Options > Idempotency Key**: optional, up to 255 characters. A retry with the same key returns the same job and is not charged again. Left empty, each execution gets its own key, kept when the node retries
+- **Options > Wait for Result**: poll the fix until it finishes and return the fixed tile
+- **Options > Poll Timeout (Seconds)**: max wait when Wait for Result is on (default 300)
 
 **Output:**
 The 202 acknowledgement (`job_id`, `kind` `seam_fix`, `status`, `status_url`), or, with Wait for Result on, the finished job: `result_url` / `resultUrl` (the fixed tile), `alternative_url` (a second fixed version, or null), `result_status` (the fixed tile, checked again at no cost), `changes` (`edges` or `whole_tile`) and `stage`.
@@ -450,9 +462,9 @@ Deletion confirmation
 
 Create, prepare, render, and manage reusable mockups from product images without a PSD.
 
-1. **Photo Mockup: Create** accepts a public `source_url` or `source_base64`, plus an optional name. By default it waits and returns the ready mockup detail unchanged. Enable **Run Asynchronously** to receive a 202 job with `job_id` and `status_url`, then use **Get Job** when needed.
+1. **Photo Mockup: Create** accepts a public `source_url` or `source_base64`, plus an optional name under Additional Options. By default it waits and returns the ready mockup detail unchanged. Enable **Run Asynchronously** under Additional Options to receive a 202 job with `job_id` and `status_url`, then use **Get Job** when needed.
 2. **Photo Mockup: Get** returns `draft`, `ready`, or `failed` status. Poll this operation until the mockup is `ready`. The ready response lists every printable product, and the main wall of a room photo, in `data.surfaces` (addressed by `surface_uuid`), and every print area someone has drawn in `data.quads` (addressed by `print_area_id`).
-3. **Photo Mockup: List** returns your photo mockups with limit, offset, and shopper-customizable filtering.
+3. **Photo Mockup: List** returns your photo mockups, with limit, offset, and shopper-customizable filtering under Additional Options.
 4. **Photo Mockup: Set Print Areas** replaces saved areas with quads made from four `[x, y]` coordinate pairs. It can also send an empty list; the API remains authoritative and accepts that only when the mockup can remain renderable without saved areas. An area with a Print Area ID, the id of one of the mockup's print areas, keeps that id; an area without one gets a new id.
 5. **Photo Mockup: Render** accepts the mockup UUID and one or more ready render targets. Each target names exactly one address: `uuid` for a saved print area, or `surface_uuid` for a surface. Each target also includes either an artwork URL or Base64 artwork, with optional background removal (adds 5 credits per artwork), color, public adjustments, and placement. Export options support PNG, JPG, or WebP from 100 to 10000 pixels, plus quality and optional DPI. Each render costs 5 credits and returns `print_files`, where `print_files[0]` is the CDN URL.
 6. **Photo Mockup: Delete** deletes the selected photo mockup.
@@ -497,14 +509,14 @@ Turn a mockup (or an existing image URL) into a short product video. Always asyn
 - **Mockup UUID** (required in Render Mockup mode): UUID of the mockup to animate
 - **Smart Objects** (required in Render Mockup mode): one or more smart objects with a Design URL and Fit Mode, plus optional Custom Width, Custom Height, Position Top, Position Left, Tile and Tile Spacing, the same as in PSD Mockup: Render
 - **Image URL** (required in Animate Image URL mode): public HTTPS image (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.avif`)
-- **Webhook URL** (optional): one-off HTTPS URL notified when this job finishes
 - **Video Options**:
   - **Duration (Seconds)**: clip length (default 4; must be an allowed duration for the chosen model: the default model `veo-3.1-fast` allows 4 or 6; max 15)
   - **Audio**: include a generated audio track (default false; may cost extra credits depending on model)
   - **Motion**: `ambient` (default) or `showcase`
   - **Advanced Model**: optional override pinning a roster model (`veo-3.1-fast`, `kling-v3-pro`, `kling-2.6-pro`, `seedance-2.0`, `wan-2.5`); leave empty to auto-pick by plan tier
-- **Wait for Completion**: poll the job and return the finished clip instead of the queued job
-- **Poll Timeout (Seconds)**: max wait when Wait for Completion is on
+  - **Webhook URL**: one-off HTTPS URL notified when this job finishes
+  - **Wait for Completion**: poll the job and return the finished clip instead of the queued job
+  - **Poll Timeout (Seconds)**: max wait when Wait for Completion is on
 
 **Output:**
 The 202 acknowledgement (`job_id`, `kind`, `status`, `status_url`, `estimated_credits`, ...), or the finished job (with `result_url` / `resultUrl`) when Wait for Completion is on.
@@ -518,8 +530,8 @@ Track an asynchronous render, upload, video, photo mockup, or seam fix job by it
 **Parameters:**
 
 - **Job ID** (required): the `job_id` from an async render, upload, video, photo mockup, or seam fix request
-- **Wait for Completion**: poll until a terminal status (`succeeded`, `failed`, `cancelled`)
-- **Poll Timeout (Seconds)**: max wait when Wait for Completion is on
+- **Additional Options > Wait for Completion**: poll until a terminal status (`succeeded`, `failed`, `cancelled`)
+- **Additional Options > Poll Timeout (Seconds)**: max wait when Wait for Completion is on
 
 **Output:**
 The job object. On success it surfaces `result_url` / `resultUrl` (render, video, and seam fix) or `mockup_uuid` / `resultMockupUuid` (upload), plus `credits_charged` and `payg` when applicable. A seam fix job also carries `alternative_url`, `result_status`, `changes` and `stage`.
@@ -551,7 +563,7 @@ Manage webhook endpoints and their deliveries. See the [Webhooks](#webhooks) fea
 **Common parameters:**
 
 - **Webhook Endpoint ID** (required for get/update/delete/rotate/test/deliveries/replay/replay-failed)
-- **Endpoint URL** + **Description** (create) and **Events** (create/update): leave Events empty to subscribe to all
+- **Endpoint URL** (create), with **Description** and **Events** under Additional Fields; **Events** under Update Fields (update): leave Events empty to subscribe to all
 - **Event Naming** (create, default `current`; update under Update Fields): which spelling of the Photo Mockups events the endpoint receives, `current` (`photo_mockup.*`, kind `photo_mockup_*`) or `legacy` (`2d_mockup.*`, kind `2d_*`)
 - **Delivery ID** (replay)
 - **Webhook: Events Feed** takes no parameters (returns recent deliveries across all your endpoints)

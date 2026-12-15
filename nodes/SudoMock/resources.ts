@@ -94,7 +94,7 @@ export function resourceProperties(
       name: "resource",
       type: "options",
       noDataExpression: true,
-      displayOptions: { show: { "@version": [2] } },
+      displayOptions: { show: { "@version": [2, 3] } },
       options: RESOURCES.map(({ name, value }) => ({ name, value })),
       default: "psdMockup",
     },
@@ -105,7 +105,7 @@ export function resourceProperties(
       (resource): INodeProperties => ({
         ...operation,
         displayOptions: {
-          show: { "@version": [2], resource: [resource.value] },
+          show: { "@version": [2, 3], resource: [resource.value] },
         },
         options: operation.options?.filter(
           (option) =>

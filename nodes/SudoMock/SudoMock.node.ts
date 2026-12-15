@@ -893,7 +893,7 @@ export class SudoMock implements INodeType {
 										typeOptions: { minValue: 1, maxValue: 30000 },
 										default: 1000,
 										description:
-											'Artwork height in print-area pixels. Add Width alongside it. Adding only one of the two is rejected rather than silently completed, so the aspect ratio is never guessed for you.',
+											'Artwork height in print-area pixels. Add Width alongside it. Adding only one of the two is rejected rather than silently completed, so the aspect ratio is never guessed for you. A box at the design\'s own proportions, placed without rotation, keeps them on the product: the width is the width you send, and the height follows the product\'s shape.',
 									},
 									{
 										displayName: 'Offset X',
@@ -958,7 +958,7 @@ export class SudoMock implements INodeType {
 										typeOptions: { minValue: 1, maxValue: 30000 },
 										default: 1000,
 										description:
-											'Artwork width in print-area pixels. Add Height alongside it. The pair sizes the artwork to a box you choose, so it takes the place of Fit rather than joining it. Width and Height are independent, so any aspect ratio is allowed.',
+											'Artwork width in print-area pixels. Add Height alongside it. The pair sizes the artwork to a box you choose, so it takes the place of Fit rather than joining it. Width and Height are independent, so any aspect ratio is allowed. A box at the design\'s own proportions, placed without rotation, keeps them on the product: the width is the width you send, and the height follows the product\'s shape.',
 									},
 								],
 							},

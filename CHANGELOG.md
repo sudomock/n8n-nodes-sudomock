@@ -5,6 +5,19 @@ All notable changes to `n8n-nodes-sudomock` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.1] - 2026-12-15
+
+### Changed
+
+- **Photo Mockup: Delete** answers with
+  `message: "Photo mockup deleted successfully"`. The other returned fields are
+  unchanged.
+
+### Development
+
+- `npm run lint` runs `n8n-node lint` with the default lint config from
+  `@n8n/node-cli`, the same rules n8n applies when it reviews community nodes.
+
 ## [0.19.0] - 2026-12-15
 
 ### Changed

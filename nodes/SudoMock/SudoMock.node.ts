@@ -3282,7 +3282,7 @@ export class SudoMock implements INodeType {
 					returnData.push({
 						json: {
 							success: true,
-							message: '2D mockup deleted successfully',
+							message: 'Photo mockup deleted successfully',
 							mockupUuid,
 							statusCode: 204,
 						} as IDataObject,

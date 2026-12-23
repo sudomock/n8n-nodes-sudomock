@@ -171,14 +171,14 @@ The first payment into the balance is at least $5. Photo mockups and video are
 priced by what they cost to produce rather than at the flat render rate.
 [See full pricing](https://sudomock.com/pricing)
 
-**Before a card is verified**, a new account is in trial:
+**Before it is funded**, a new account is in trial:
 - 500 credits, granted once, and they do not renew
 - 1 render at a time
 - Renders are capped at 1,024 px
 - 5 PSD templates, and one that goes 13 days without a render is removed
 - Enough to run these workflows end to end and see real output
 
-Verifying a card and funding the $5 minimum lifts every limit in that list at once:
+Funding the $5 minimum lifts every limit in that list at once:
 the width cap comes off, stored templates go to 500, renders run 25
 at a time alongside 10 concurrent uploads, and templates stop being removed for
 sitting idle. It does not change your tier: trial is the unfunded state of pay as

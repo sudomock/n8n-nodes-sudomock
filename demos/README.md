@@ -174,12 +174,12 @@ priced by what they cost to produce rather than at the flat render rate.
 **Before a card is verified**, a new account is in trial:
 - 500 credits, granted once, and they do not renew
 - 1 render at a time
-- Renders come back watermarked and capped at 1,024 px
+- Renders are capped at 1,024 px
 - 5 PSD templates, and one that goes 13 days without a render is removed
 - Enough to run these workflows end to end and see real output
 
 Verifying a card and funding the $5 minimum lifts every limit in that list at once:
-the watermark and the width cap come off, stored templates go to 150, renders run 25
+the width cap comes off, stored templates go to 150, renders run 25
 at a time alongside 10 concurrent uploads, and templates stop being removed for
 sitting idle. It does not change your tier: trial is the unfunded state of pay as
 you go, not a separate plan.
